@@ -691,37 +691,7 @@ class AdbLaunch(sublime_plugin.WindowCommand):
             self.options.append([view.name, "Focus existing view"])
         
         for device in self.devices:
-            # dump build.prop
-            cmd = [adb, "-s", device, "shell", "cat /system/build.prop"]
-            proc = subprocess.Popen(cmd, shell=process_shell, stdout=subprocess.PIPE)
-            build_prop = decode(proc.stdout.read().strip())
-            
-            # get name
-            product = "Unknown"  # should never actually see this
-            if device.startswith("emulator"):
-                port = int(device.rsplit("-")[-1])
-                t = telnetlib.Telnet("localhost", port)
-                t.read_until(b"OK", 1000)
-                t.write(b"avd name\n")
-                product = t.read_until(b"OK", 1000).decode("utf-8")
-                t.close()
-                product = product.replace("OK", "").strip()
-            else:
-                product = re.findall(r"^ro\.product\.model=(.*)$", build_prop, re.MULTILINE)
-                if product:
-                    product = product[0]
-            
-            # get version
-            version = re.findall(r"ro\.build\.version\.release=(.*)$", build_prop, re.MULTILINE)
-            if version:
-                version = version[0]
-            else:
-                version = "x.x.x"
-            
-            product = str(product).strip()
-            version = str(version).strip()
-            device = str(device).strip()
-            self.options.append("%s %s - %s" % (product, version, device))
+            self.options.append(str(device).strip())
         
         if len(self.options) == 0:
             sublime.status_message("ADB: No device attached!")
