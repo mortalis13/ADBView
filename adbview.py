@@ -331,8 +331,12 @@ class ADBView(object):
                 self.add_text("PID not found for process: '%s'" % self.__app_package)
         else:
             app_pid = decode(app_pid)
-            pids = list(map(str.strip, filter(len, app_pid.split('\n'))))
-            app_pid = int(pids[0])
+            try:
+              pids = list(map(str.strip, filter(len, app_pid.split('\n'))))
+              app_pid = int(pids[0])
+            except:
+              _error(f'Error parsing PID output {app_pid}')
+              app_pid = 0
         
         if self.__app_pid != app_pid:
             # PID updated
