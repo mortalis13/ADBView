@@ -15,6 +15,5 @@
     {
         "caption": "ADB: Clear View",
         "command": "adb_clear_view"
-    }
-
+    },
 ]
