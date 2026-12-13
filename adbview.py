@@ -29,32 +29,10 @@ import time
 import re
 import threading
 import traceback
-import telnetlib
 import logging
-
 
 LOG_LEVEL = logging.INFO
 LOG_PREFIX = 'ADBView'
-
-logger = logging.getLogger('adbview')
-if not logger.hasHandlers():
-    logger.setLevel(logging.DEBUG)
-    handler = logging.StreamHandler()
-    handler.setLevel(logging.DEBUG)
-    logger.addHandler(handler)
-
-def _debug(msg):
-    if LOG_LEVEL > logging.DEBUG: return
-    logger.info(f'{LOG_PREFIX}: {msg}')
-def _info(msg):
-    if LOG_LEVEL > logging.INFO: return
-    logger.info(f'{LOG_PREFIX}: {msg}')
-def _error(msg):
-    if LOG_LEVEL > logging.ERROR: return
-    logger.error(f'{LOG_PREFIX}: {msg}')
-
-
-process_shell = (os.name == 'nt')
 
 #                  (time)                    (pid)     (thread)  (level)  (tag)
 FILTER_GROUPS = [r"(^\d+\-\d+ [\d\:\.]*)", r"(\d+)", r"(\d+)", r"(\w)", r"([^\:]*:)"]
@@ -67,12 +45,9 @@ THREAD_GROUP = 2
 LEVEL_GROUP  = 3
 TAG_GROUP    = 4
 
+process_shell = (os.name == 'nt')
 
-################################################################################
-#                             Utility functions                                #
-################################################################################
-def get_settings():
-    return sublime.load_settings("ADBView.sublime-settings")
+adb_views = []
 
 __adb_settings_defaults = {
     "adb_command": "adb",
@@ -85,6 +60,43 @@ __adb_settings_defaults = {
     "adb_strip_filtered": False,
     "adb_app_package": False
 }
+
+try:
+    # Python 2
+    __filter_types = (str, unicode)
+except NameError:
+    # Python 3 doesn't have the unicode type
+    __filter_types = (str)
+
+logger = logging.getLogger('adbview')
+if not logger.hasHandlers():
+    logger.setLevel(logging.DEBUG)
+    handler = logging.StreamHandler()
+    handler.setLevel(logging.DEBUG)
+    logger.addHandler(handler)
+
+
+################################################################################
+#                             Utility functions                                #
+################################################################################
+def _debug(msg):
+    if LOG_LEVEL > logging.DEBUG: return
+    logger.info(f'{LOG_PREFIX}: {msg}')
+
+
+def _info(msg):
+    if LOG_LEVEL > logging.INFO: return
+    logger.info(f'{LOG_PREFIX}: {msg}')
+
+
+def _error(msg):
+    if LOG_LEVEL > logging.ERROR: return
+    logger.error(f'{LOG_PREFIX}: {msg}')
+
+
+def get_settings():
+    return sublime.load_settings("ADBView.sublime-settings")
+
 
 def __decode_wrap(dec):
     def __decode2(line):
@@ -102,6 +114,7 @@ def __decode_wrap(dec):
         return line
     return __decode2
 
+
 @__decode_wrap
 def decode(ind):
     try:
@@ -111,6 +124,7 @@ def decode(ind):
             return ind.decode(sys.getdefaultencoding())
         except:
             return ind
+
 
 def get_setting(key, view=None, raw=False):
     def myret(key, value):
@@ -156,16 +170,12 @@ def get_setting(key, view=None, raw=False):
         traceback.print_exc()
         pass
     return myret(key, get_settings().get(key))
-try:
-    # Python 2
-    __filter_types = (str, unicode)
-except NameError:
-    # Python 3 doesn't have the unicode type
-    __filter_types = (str)
+
 
 def apply_filter(view, filter):
     if isinstance(filter, __filter_types):
         filter = re.compile(filter)
+
     currRegion = None
     if is_adb_syntax(view):
         view.run_command("unfold_all")
@@ -173,9 +183,11 @@ def apply_filter(view, filter):
         line = 0
         currRegion = None
         regions = []
+
         while line < endline:
             region = view.full_line(view.text_point(line, 0))
             data = view.substr(region)
+
             if filter.search(data) == None:
                 if currRegion == None:
                     currRegion = region
@@ -190,9 +202,11 @@ def apply_filter(view, filter):
                     regions.append(currRegion)
                     currRegion = None
             line += 1
+
         if currRegion:
             regions.append(currRegion)
         view.fold(regions)
+
     return currRegion
 
 
@@ -202,7 +216,7 @@ def is_adb_syntax(view):
     sn = view.scope_name(view.sel()[0].a)
     return sn.startswith("source.adb")
 
-adb_views = []
+
 def get_adb_view(view):
     id = view.id()
     for adb_view in adb_views:
@@ -210,13 +224,15 @@ def get_adb_view(view):
             return adb_view
     return None
 
+
 def set_filter(view, filter):
     adb_view = get_adb_view(view)
     if adb_view:
         adb_view.set_filter(filter)
     else:
         apply_filter(view, filter)
-    
+
+
 def set_filter_by_group(view, group, value):
     adb_view = get_adb_view(view)
     if adb_view:
@@ -226,6 +242,7 @@ def set_filter_by_group(view, group, value):
         group_copy[group] = str(groups[group])
         filter = GROUPS_SEPARATOR.join(group_copy)
         apply_filter(view, filter)
+
 
 def clear_logcat():
     adb = get_setting("adb_command")
@@ -256,25 +273,25 @@ class ADBView(object):
         self.__cmd = cmd
         self.__closing = False
         self.__adb_process = None
-        
+
         self.__view = sublime.active_window().new_file()
         self.__view.set_name(self.__name)
         self.__view.set_scratch(True)
         self.__view.set_read_only(True)
         self.__view.set_syntax_file("Packages/ADBView/adb.tmLanguage")
-        
+
         # "scroll_past_end" affects our auto scrolling feature, and it is default to True on all platforms except macOS.
         self.__view.settings().set("scroll_past_end", False)
-        
+
         self.add_text('Loading...')
-        
+
         if self.__app_package:
             self.add_text("Filtering log by package name '%s', disable option 'adb_app_package' to see full log" % self.__app_package)
             self.update_app_pid()
-        
+
         if info:
             self.add_text(info)
-        
+
         threading.Thread(target=self.__output_thread).start()
         threading.Thread(target=self.__process_thread).start()
         self.restart_adb_process()
@@ -290,13 +307,13 @@ class ADBView(object):
 
         cmd = self.__cmd.copy()
         if self.__app_pid != -1:
-          cmd.extend(['--pid', str(self.__app_pid)])
-        
+            cmd.extend(['--pid', str(self.__app_pid)])
+
         info = None
         if os.name == 'nt':
             info = subprocess.STARTUPINFO()
             info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        
+
         _info("Running command %s" % cmd)
         self.__adb_process = subprocess.Popen(cmd, startupinfo=info, stdout=subprocess.PIPE)
 
@@ -304,10 +321,10 @@ class ADBView(object):
         if reset_filter:
             self.__filter_groups = FILTER_GROUPS.copy()
         self.__filter_groups[group] = str(value)
-        
+
         filter = GROUPS_SEPARATOR.join(self.__filter_groups)
         self.set_filter(filter, folding)
-    
+
     def set_filter(self, filter, folding=True):
         try:
             self.__filter = re.compile(filter)
@@ -316,15 +333,14 @@ class ADBView(object):
         except:
             traceback.print_exc()
             sublime.error_message("invalid regex")
-    
+
     def update_app_pid(self):
         adb = get_setting("adb_command")
-        # cmd_pid = [adb, "-s", self.__device, "shell", "pgrep", "-f", self.__app_package]
         cmd_pid = [adb, "-s", self.__device, "shell", "pidof", self.__app_package]
-        
+
         proc_pid = subprocess.Popen(cmd_pid, shell=process_shell, stdout=subprocess.PIPE)
         app_pid, err = proc_pid.communicate()
-        
+
         if not app_pid:
             app_pid = 0
             if self.__app_pid == -1:
@@ -337,7 +353,7 @@ class ADBView(object):
             except:
               _error(f'Error parsing PID output {app_pid}')
               app_pid = 0
-        
+
         if self.__app_pid != app_pid:
             # PID updated
             self.__app_pid = app_pid
@@ -346,13 +362,14 @@ class ADBView(object):
             else:
                 self.add_text("PID is empty. The app is closed.")
             return True
+
         return False
-    
+
     def add_text(self, text):
         self.__view.set_read_only(False)
         self.__view.run_command('insert', {"characters": text + '\n'})
         self.__view.set_read_only(True)
-    
+
     @property
     def name(self):
         return self.__name
@@ -387,7 +404,7 @@ class ADBView(object):
                         self.__lines.append(line + "\n")
             except:
                 traceback.print_exc()
-        
+
         sublime.set_timeout(lambda: self.__view.set_name(self.__name + " [Closed]"), 0)
 
     def __process_thread(self):
@@ -399,12 +416,12 @@ class ADBView(object):
 
             # collect more logs, for better performance
             time.sleep(0.01)
-            
+
             if self.__app_package:
                 pid_changed = self.update_app_pid()
                 if pid_changed:
                     self.restart_adb_process()
-            
+
             sublime.set_timeout(self.__check_autoscroll, 0)
 
             lines = self.__lines
@@ -431,13 +448,16 @@ class ADBView(object):
     def process_lines(self, e, lines):
         overflowed = 0
         row, _ = self.__view.rowcol(self.__view.size())
+
         for line in lines:
             filtered = (self.__filter.search(line) is None)
             if filtered and self.__strip_filterd_lines:
                 continue
+
             row += 1
             if row > self.__maxlines:
                 overflowed += 1
+
             self.__view.set_read_only(False)
             self.__view.insert(e, self.__view.size(), line)
             self.__view.set_read_only(True)
@@ -453,17 +473,21 @@ class ADBView(object):
                     foldregion = sublime.Region(self.__last_fold.begin()-1, self.__last_fold.end())
                     self.__view.fold(foldregion)
                 self.__last_fold = None
+
         if overflowed > 0:
             remove_region = sublime.Region(0, self.__view.text_point(overflowed, 0))
             self.__view.set_read_only(False)
             self.__view.erase(e, remove_region)
             self.__view.set_read_only(True)
+
             if self.__last_fold is not None:
                 self.__last_fold = sublime.Region(self.__last_fold.begin() - remove_region.size(),
                                                   self.__last_fold.end() - remove_region.size())
+
         if self.__last_fold is not None:
             foldregion = sublime.Region(self.__last_fold.begin()-1, self.__last_fold.end())
             self.__view.fold(foldregion)
+
         if self.__do_scroll and not self.__manual_scroll:
             # keep the position of horizontal scroll bar
             curr = self.__view.viewport_position()
@@ -474,7 +498,6 @@ class ADBView(object):
 ################################################################################
 #                          Sublime Text Commands                               #
 ################################################################################
-
 class AdbAddLine(sublime_plugin.TextCommand):
     def run(self, e, data):
         adb_view = get_adb_view(self.view)
@@ -551,12 +574,15 @@ class AdbFilterByDebuggableApps(sublime_plugin.TextCommand):
         adb_view = get_adb_view(self.view)
         if adb_view is None:
             return
+
         device = adb_view.device
         if device == "":
             sublime.error_message("Device is unset")
             return
+
         adb = get_setting("adb_command")
         cmd = [adb, "-s", device, "jdwp"]
+
         try:
             proc = subprocess.Popen(cmd, shell=process_shell, stdout=subprocess.PIPE)
             out,err = proc.communicate()
@@ -564,6 +590,7 @@ class AdbFilterByDebuggableApps(sublime_plugin.TextCommand):
         except:
             sublime.error_message("Error trying to launch ADB:\n\n%s\n\n%s" % (cmd, traceback.format_exc()))
             return
+
         pids = re.findall(r'\d+', out)
         if len(pids) > 0:
             set_filter(self.view, "( *(%s))" % "|".join(pids))
@@ -587,14 +614,17 @@ class AdbFilterByContainingSelections(sublime_plugin.TextCommand):
             filter = adb_view.filter.pattern
         else:
             filter = get_setting("adb_filter")
+
         for region in self.view.sel():
             if region.size() == 0:
                 continue
+
             content_re = "(?=.*%s)" % re.escape(self.view.substr(region))
             if filter.startswith("^"):
                 filter = "^%s%s" % (content_re, filter[1:])
             else:
                 filter = "^%s.*?%s" % (content_re, filter)
+
         self.set_filter(filter)
 
     def is_enabled(self):
@@ -614,14 +644,17 @@ class AdbFilterByExcludingSelections(sublime_plugin.TextCommand):
             filter = adb_view.filter.pattern
         else:
             filter = get_setting("adb_filter")
+
         for region in self.view.sel():
             if region.size() == 0:
                 continue
+
             content_re = "(?!.*%s)" % re.escape(self.view.substr(region))
             if filter.startswith("^"):
                 filter = "^%s%s" % (content_re, filter[1:])
             else:
                 filter = "^%s.*?%s" % (content_re, filter)
+
         self.set_filter(filter)
 
     def is_enabled(self):
@@ -670,10 +703,10 @@ class AdbLaunch(sublime_plugin.WindowCommand):
         if fresh_logcat:
           clear_logcat()
           view_info = 'Logcat Cleared'
-        
+
         adb = get_setting("adb_command")
         cmd = [adb, "devices"]
-        
+
         try:
             proc = subprocess.Popen(cmd, shell=process_shell, stdout=subprocess.PIPE)
             out,err = proc.communicate()
@@ -681,30 +714,30 @@ class AdbLaunch(sublime_plugin.WindowCommand):
         except:
             sublime.error_message("Error trying to launch ADB:\n\n%s\n\n%s" % (cmd, traceback.format_exc()))
             return
-        
-        # get list of device ids
+
+        # Get list of device ids
         self.devices = []
         for line in out.split("\n"):
             line = line.strip()
             if line.endswith("device"):
                 self.devices.append(re.sub(r"[ \t]*device$", "", line))
-        
-        # build quick menu options displaying name, version, and device id
+
+        # Build quick menu options displaying name, version, and device id
         self.options = []
         for view in adb_views:
             self.options.append([view.name, "Focus existing view"])
-        
+
         for device in self.devices:
             self.options.append(str(device).strip())
-        
+
         if len(self.options) == 0:
             sublime.status_message("ADB: No device attached!")
-        
+
         elif len(self.options) == 1 and len(adb_views) == 0 and get_setting("adb_launch_single"):
             adb = get_setting("adb_command")
             args = get_setting("adb_args")
             self.launch([adb] + args, self.options[0], self.devices[0], view_info)
-        
+
         else:
             self.window.show_quick_panel(self.options, self.on_done)
 
@@ -714,16 +747,16 @@ class AdbLaunch(sublime_plugin.WindowCommand):
     def on_done(self, picked):
         if picked == -1:
             return
-        
+
         if picked < len(adb_views):
             view = adb_views[picked].view
             window = view.window()
-            
+
             if window == None:
                 # This is silly, but apparently the view is considered windowless
                 # when it is not focused
                 found = False
-                
+
                 for window in sublime.windows():
                     for view2 in window.views():
                         if view2.id() == view.id():
@@ -733,7 +766,7 @@ class AdbLaunch(sublime_plugin.WindowCommand):
                         break
             window.focus_view(view)
             return
-        
+
         name = self.options[picked]
         picked -= len(adb_views)
         device = self.devices[picked]
